@@ -368,6 +368,9 @@ pub struct RideSession {
     ride_start_s: f64,
     /// A running workout, with the seconds of it ridden so far.
     workout: Option<(Workout, f64)>,
+    /// The workout this ride was ridden with: kept after the workout ends, until the ride is
+    /// reset, so a ride stored after its workout stopped still carries the name.
+    ride_workout: Option<String>,
     workout_paused: bool,
     /// Watching a ramp test, and how the last one ended.
     ramp: Option<RampTracker>,
@@ -411,6 +414,7 @@ impl RideSession {
             auto_shift: AutoShift::default(),
             ride_start_s: 0.0,
             workout: None,
+            ride_workout: None,
             ramp: None,
             ramp_result: None,
             workout_paused: false,
@@ -441,7 +445,7 @@ impl RideSession {
                 .as_ref()
                 .map_or_else(|| "Free ride".to_string(), |r| r.name.clone()),
             world: self.config.route.as_ref().and_then(|r| r.world.clone()),
-            workout: self.workout.as_ref().map(|(w, _)| w.name.clone()),
+            workout: self.ride_workout.clone(),
             finished: snap.finished,
             elapsed_s: snap.elapsed_s,
             stats: self.stats.clone(),
@@ -707,6 +711,7 @@ impl RideSession {
         self.stats = RideStats::default();
         self.totals = Totals::default();
         self.samples.clear();
+        self.ride_workout = self.workout.as_ref().map(|(w, _)| w.name.clone());
         if let Some(route) = &self.config.route {
             self.road_grade_pct = route.grade_at(self.distance_m);
         }
@@ -733,6 +738,7 @@ impl RideSession {
         self.set_erg_target(workout.steps[0].watts);
         self.ramp = workout.ramp.then(RampTracker::new);
         self.ramp_result = None;
+        self.ride_workout = Some(workout.name.clone());
         self.workout = Some((workout, 0.0));
         self.workout_paused = true;
     }
@@ -1513,6 +1519,11 @@ mod tests {
         s.stop_workout();
         assert!(s.snapshot().workout.is_none());
         assert_eq!(s.snapshot().mode, ControlMode::Sim);
+        // The ride keeps the workout's name after it stopped (it is stored then), until a reset.
+        run(&mut s, 2.0, 150.0, 85.0);
+        assert_eq!(s.report().workout.as_deref(), Some("test"));
+        s.reset_ride();
+        assert_eq!(s.report().workout, None);
     }
 
     #[test]

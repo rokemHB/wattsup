@@ -391,6 +391,14 @@ writes `wattsup_engine::tcx::to_tcx` into the Downloads folder, positions from
 
 ## Gotchas
 
+- Back and Esc: each sub-screen remembers where it was opened from (`openedFrom` in `main.ts`);
+  one shared "came from" had trapped the trainer (Devices opened from it, Back, and the trainer's
+  Back led to itself). Esc goes back on any screen with a `[data-back]` button.
+- A ride is over once the UI stores it (`save_ride`) or drops it as too short (`close_ride`):
+  the minute's autosave and the store on close then leave it alone until `reset_ride` (they had
+  rewritten finished rides with the minutes after their end and without their workout). The
+  report keeps the workout's name after the workout stops (`ride_workout` in `session.rs`).
+  The small window never sets the route (it opens mid-workout).
 - `node_modules` must never be symlinked into a git worktree of this repo.
 - localStorage keys: `wattsup.devices` (the real device last used per role;
   `scan(true)` in `debug.ts` connects them after a scan), `wattsup.route`

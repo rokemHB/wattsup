@@ -11,6 +11,16 @@ new features and a patch version (0.1.1) only fixes.
 
 - A new app icon: the bolt inside a chainring.
 
+### Fixed
+
+- Back did nothing on the Trainer screen after Devices or the workout editor had been opened
+  from it, and Esc only worked on the Rider and Settings screens: Esc now goes back on every
+  screen with a Back button.
+- A finished workout lost its name in the Rides list: the ride was stored again every minute
+  after it ended, without the workout.
+- Opening the small window during a trainer workout moved the ride onto the last route you
+  rode, so it was stored under that route's name.
+
 ## [0.1.0] - 2026-11-27
 
 The first public release: rideable, early, and built for a Zwift Cog and Click without a
