@@ -4459,7 +4459,7 @@ dependencies = [
 
 [[package]]
 name = "wattsup"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "env_logger",
  "gdkwayland-sys",
@@ -4482,7 +4482,7 @@ dependencies = [
 
 [[package]]
 name = "wattsup-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "env_logger",
@@ -4494,7 +4494,7 @@ dependencies = [
 
 [[package]]
 name = "wattsup-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4502,7 +4502,7 @@ dependencies = [
 
 [[package]]
 name = "wattsup-devices"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "btleplug",
@@ -4517,7 +4517,7 @@ dependencies = [
 
 [[package]]
 name = "wattsup-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "log",
  "serde",

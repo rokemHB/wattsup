@@ -7,6 +7,8 @@ new features and a patch version (0.1.1) only fixes.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-29
+
 ### Fixed
 
 - Back did nothing on the Trainer screen after Devices or the workout editor had been opened
@@ -58,5 +60,6 @@ subscription.
 - The main menu says when a newer version is out (one request to GitHub at startup; Settings
   turns it off).
 
-[Unreleased]: https://github.com/rokemHB/wattsup/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/rokemHB/wattsup/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/rokemHB/wattsup/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rokemHB/wattsup/releases/tag/v0.1.0
