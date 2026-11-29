@@ -209,6 +209,8 @@ mod tests {
             heart_rate_bpm: Some(140.0),
             gear: None,
             sent_grade_pct: None,
+            step: None,
+            step_w: None,
             xz: Some([100.0 * t, -50.0 * t]),
         };
         let record = RideRecord {

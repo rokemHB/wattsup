@@ -247,6 +247,12 @@ pub struct RideSample {
     pub gear: Option<usize>,
     #[serde(default)]
     pub sent_grade_pct: Option<f64>,
+    /// The workout step being ridden (index) and its planned watts, without the rider's
+    /// +/- bias: what the training plan judges an interval against afterwards.
+    #[serde(default)]
+    pub step: Option<usize>,
+    #[serde(default)]
+    pub step_w: Option<f64>,
 }
 
 /// A finished (or abandoned) ride as the session knows it; the engine adds the clock time and stores it.
@@ -492,6 +498,14 @@ impl RideSession {
         } else {
             0.0
         };
+        let step = self
+            .workout
+            .as_ref()
+            .filter(|(w, e)| *e < w.total_seconds())
+            .map(|(w, e)| {
+                let i = Self::step_index(w, *e);
+                (i, w.steps[i].watts)
+            });
         if elapsed >= t.next_sample_s {
             t.next_sample_s = elapsed.floor() + 1.0;
             t.np_window.push_back(power);
@@ -522,6 +536,8 @@ impl RideSession {
                     Some(TrainerCommand::Simulation(t)) => Some(t.grade_pct),
                     _ => None,
                 },
+                step: step.map(|(i, _)| i),
+                step_w: step.map(|(_, w)| w),
             });
         }
     }
@@ -1478,6 +1494,22 @@ mod tests {
         assert!(snap.done);
         assert_eq!(snap.step, 2);
         assert_eq!(snap.elapsed_s, 40.0);
+        // Each second's sample names the step and its planned watts; none once it is done.
+        let samples = &s.report().samples;
+        let at = |step: usize| samples.iter().filter(|x| x.step == Some(step)).count();
+        assert!(
+            at(0) >= 10 && at(1) >= 19 && at(2) >= 9,
+            "{} {} {}",
+            at(0),
+            at(1),
+            at(2)
+        );
+        assert!(samples
+            .iter()
+            .filter(|x| x.step == Some(1))
+            .all(|x| x.step_w == Some(250.0)));
+        run(&mut s, 3.0, 150.0, 85.0);
+        assert_eq!(s.report().samples.last().unwrap().step, None);
         s.stop_workout();
         assert!(s.snapshot().workout.is_none());
         assert_eq!(s.snapshot().mode, ControlMode::Sim);

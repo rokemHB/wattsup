@@ -350,6 +350,31 @@ button.danger { background: #5a1c1c; border-color: #a33; }
 .trainer-bar { width: 100%; height: 70px; display: block; background: rgba(0, 0, 0, 0.25); border-radius: 10px; }
 .trainer-actions { flex-wrap: wrap; }
 .trainer-actions .end { margin-left: auto; background: #5a1c1c; border-color: #a33; }
+/* The training plan: a card per unit, its stages, when it was last ridden and whether it held. */
+.plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.plan-unit { background: var(--panel-2); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.plan-head { display: flex; align-items: baseline; gap: 8px; }
+.plan-head b { font-size: 17px; }
+.plan-head .unit { color: var(--accent); font-weight: 700; }
+.plan-head .hint { margin-left: auto; }
+.plan-last { font-size: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.plan-last .when { color: var(--muted); }
+button.verdict { padding: 2px 9px; font-size: 13px; border-radius: 999px; background: transparent; }
+button.verdict.held { color: var(--ok); border-color: var(--ok); }
+button.verdict.missed { color: var(--bad); border-color: var(--bad); }
+button.verdict.unknown { color: var(--muted); }
+.plan-stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.plan-stages button { padding: 4px 10px; font-size: 13px; border-radius: 999px; }
+.plan-stages button.on { background: var(--accent); color: #1a1400; border-color: var(--accent); font-weight: 600; }
+.plan-stages button .next { font-size: 10px; margin-left: 4px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--ok); }
+.plan-stages button.on .next { color: #1a1400; }
+.plan-pick { display: flex; align-items: center; gap: 10px; }
+.plan-pick .meta { color: var(--muted); font-size: 13px; flex: 1; min-width: 0; }
+.plan-pick .meta b { color: var(--text); font-weight: 600; }
+.plan-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-history .held { color: var(--ok); } .plan-history .missed { color: var(--bad); }
+.plan-done { margin: 0; font-size: 16px; }
+.plan-done.held { color: var(--ok); } .plan-done.missed { color: var(--bad); }
 #trainer-done h3 { font-size: 22px; text-transform: none; letter-spacing: 0; color: var(--text); margin: 0; }
 #trainer-done .stats { margin: 6px 0 12px; }
 /* Compact: a small window beside the video shows only the live numbers. */

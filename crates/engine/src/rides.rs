@@ -153,6 +153,8 @@ mod tests {
                 heart_rate_bpm: None,
                 gear: None,
                 sent_grade_pct: None,
+                step: None,
+                step_w: None,
                 xz: None,
             }],
         }

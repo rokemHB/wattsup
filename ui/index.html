@@ -59,6 +59,8 @@
       <div class="panel-body trainer-body">
         <div id="trainer-setup">
           <p id="trainer-devices" class="trainer-devices"></p>
+          <h3>Training plan</h3>
+          <div id="trainer-plan" class="plan"></div>
           <h3>Quick block</h3>
           <div class="quick-block">
             <label>Warm-up <input id="trainer-warm" type="number" min="0" max="60" step="1" value="5" /> min</label>
@@ -91,6 +93,7 @@
         </div>
         <div id="trainer-done" hidden>
           <h3 id="trainer-done-title">Done!</h3>
+          <p id="trainer-done-plan" class="plan-done" hidden></p>
           <div class="stats" id="trainer-done-stats"></div>
           <button id="trainer-done-ok" class="primary">OK</button>
         </div>

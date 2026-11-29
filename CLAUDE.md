@@ -349,6 +349,12 @@ back after Hyprland's resize about the centre unless the rider dragged it. macOS
 `visibleOnAllWorkspaces` only (unverified); above another app's fullscreen Space would
 need `NSWindowCollectionBehaviorFullScreenAuxiliary`. The interval bar of a workout the
 main window started comes from `currentWorkout()` (localStorage, shared by both windows).
+Robin's training plan (`ui/src/plan.ts`, branch `feat/training-plan`): units A (sweet spot /
+threshold, A1-A4) and B (VO2max, B1-B4, plus 30/15s), each about an hour at % of FTP; a card per
+unit on the Trainer screen. Workout names start with the stage id (`A2 · …`), which is how stored
+rides are found again; `RideSample.step`/`step_w` let `judge` decide afterwards whether every work
+block was ridden (95 % of its time) at 97 % of its planned watts (95 % for 30 s efforts). The next
+stage goes up after a held ride; a click on the verdict corrects it (`wattsup.planOverrides`).
 The small window runs the same UI in `compactWindow`
 mode (trainer screen only, no world, no scan); `save_ride` dedups by start
 time so both windows can end and store the same ride. Keep the live view

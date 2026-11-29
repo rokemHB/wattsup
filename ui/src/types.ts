@@ -81,6 +81,9 @@ export interface RideSample {
   /** Virtual gear and the grade sent to the trainer (absent in older rides). */
   gear?: number | null;
   sent_grade_pct?: number | null;
+  /** The workout step being ridden and its planned watts without the rider's bias (absent outside workouts and in older rides). */
+  step?: number | null;
+  step_w?: number | null;
 }
 
 /** A stored ride as the list shows it (crates/engine/src/rides.rs). */

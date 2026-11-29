@@ -5,7 +5,8 @@ import { api } from "./api";
 import { $, el } from "./dom";
 import { duration, num } from "./format";
 import { drawWorkout } from "./hud";
-import type { EngineSnapshot, Workout } from "./types";
+import { LADDER, loadOverrides, nextStage, type PlanRide, planRide, setOverride, stage, stageLine, stageOf, stageWorkout, UNIT_DAY, UNIT_TITLE, type Unit } from "./plan";
+import type { EngineSnapshot, RideSummary, Workout } from "./types";
 import { currentWorkout, describe, fromPreset, loadFtp, loadWorkouts, PRESETS, rampOutcome, saveFtp } from "./workouts";
 
 export interface TrainerCallbacks {
@@ -35,6 +36,26 @@ export function quickBlock(minutes: number, watts: number, warmMin: number, cool
   return { name: `${minutes} min at ${watts} W`, steps };
 }
 
+/** A ride's day for the plan: "Tue 25 Nov (4 days ago)". */
+export function rideDay(ms: number, now = Date.now()): string {
+  const day = (t: number) => {
+    const d = new Date(t);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  const days = Math.round((day(now) - day(ms)) / 86_400_000);
+  const date = new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  return `${date} (${days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`})`;
+}
+
+/** A plan ride's verdict in words: "held 3/3", "not held 1/3" or "no data". */
+function verdictText(r: PlanRide): string {
+  const v = r.verdict;
+  const count = v ? ` ${v.heldCount}/${v.blocks.length}` : "";
+  const own = r.overridden ? " · your call" : "";
+  if (r.held === null) return "? no data";
+  return (r.held ? `✓ held${count}` : `✗ not held${count}`) + own;
+}
+
 /** The line under the live numbers: ridden time and distance (and energy, where there is room: not in the small window). */
 function elapsedLine(s: EngineSnapshot["session"]): string {
   const km = `${(s.stats.distance_m / 1000).toFixed(1)} km`;
@@ -51,6 +72,13 @@ export class TrainerScreen {
   /** A free ERG session (a target, no workout). */
   private free = false;
   private lastTarget = 0;
+  /** Plan rides found among the stored rides, newest first. */
+  private planRides: PlanRide[] = [];
+  /** The stage picked per unit (the suggested one until a chip is clicked). */
+  private planPick: Partial<Record<Unit, string>> = {};
+  private planLoads = 0;
+  /** When this window started the current workout (ms), to find its stored ride afterwards. */
+  private startedAt = 0;
 
   constructor(private cb: TrainerCallbacks) {
     $("trainer-quick").onclick = () => {
@@ -81,6 +109,103 @@ export class TrainerScreen {
     if (this.phase === "setup") this.showSetup();
   }
 
+  /** Reads the stored rides of the plan again (the newest five per unit, with their samples) and redraws it. */
+  private refreshPlan(): Promise<void> {
+    const n = ++this.planLoads;
+    const load = async () => {
+      const all = await api.rides();
+      const count: Record<Unit, number> = { A: 0, B: 0 };
+      const pick: RideSummary[] = [];
+      for (const r of [...all].sort((a, b) => b.started_at_ms - a.started_at_ms)) {
+        const st = stageOf(r.workout);
+        if (st && count[st.unit]++ < 5) pick.push(r);
+      }
+      const overrides = loadOverrides();
+      const recs = await Promise.all(pick.map((r) => api.ride(r.id).catch(() => null)));
+      return recs.flatMap((rec) => {
+        const p = rec && planRide(rec, overrides);
+        return p ? [p] : [];
+      });
+    };
+    return load()
+      .then((list) => {
+        if (n !== this.planLoads) return;
+        this.planRides = list;
+        this.renderPlan();
+      })
+      .catch(console.error);
+  }
+
+  private renderPlan() {
+    $("trainer-plan").replaceChildren(...(["A", "B"] as Unit[]).map((u) => this.unitCard(u)));
+  }
+
+  private unitCard(u: Unit): HTMLElement {
+    const rides = this.planRides.filter((r) => r.stage.unit === u);
+    const next = nextStage(u, this.planRides);
+    const st = stage(this.planPick[u] ?? next) ?? stage(next)!;
+    const head = el("div", { className: "plan-head" }, el("span", { className: "unit" }, u), el("b", {}, UNIT_TITLE[u]), el("span", { className: "hint" }, UNIT_DAY[u]));
+    const last = rides[0];
+    const lastLine = last
+      ? el("div", { className: "plan-last" }, el("span", { className: "when" }, `Last ridden ${rideDay(last.summary.started_at_ms)}:`), el("b", {}, last.stage.id), this.verdictButton(last))
+      : el("div", { className: "plan-last" }, el("span", { className: "when" }, "Not ridden yet"));
+    const ids = [...LADDER[u], ...(u === "B" ? ["B30/15"] : [])];
+    const chips = el(
+      "div",
+      { className: "plan-stages" },
+      ...ids.map((id) => {
+        const b = el("button", { className: id === st.id ? "on" : "", title: stage(id)?.main ?? "" }, id === "B30/15" ? "30/15" : id);
+        if (id === next) b.append(el("span", { className: "next" }, "next"));
+        b.onclick = () => {
+          this.planPick[u] = id;
+          this.renderPlan();
+        };
+        return b;
+      }),
+    );
+    const start = el("button", { className: "primary" }, `Start ${st.id === "B30/15" ? "30/15" : st.id}`);
+    start.onclick = () => this.begin(stageWorkout(st, this.ftp));
+    const pick = el("div", { className: "plan-pick" }, el("div", { className: "meta" }, el("b", {}, `${st.id} · ${st.title}`), el("br"), st.main, el("br"), stageLine(st, this.ftp)), start);
+    const history = el(
+      "ul",
+      { className: "plan-history" },
+      ...rides.slice(1, 5).map((r) => el("li", {}, `${rideDay(r.summary.started_at_ms)} · ${r.stage.id} · `, el("span", { className: r.held === null ? "" : r.held ? "held" : "missed" }, verdictText(r)))),
+    );
+    return el("div", { className: "plan-unit" }, head, lastLine, chips, pick, history);
+  }
+
+  /** The verdict of a plan ride; a click corrects it (and a second click takes the correction back). */
+  private verdictButton(r: PlanRide): HTMLButtonElement {
+    const b = el("button", { className: `verdict ${r.held === null ? "unknown" : r.held ? "held" : "missed"}` }, verdictText(r));
+    const v = r.verdict;
+    const label = r.stage.id === "B30/15" ? "series" : "interval";
+    b.title =
+      (v
+        ? v.blocks.map((x, i) => `${label} ${i + 1}: ${duration(x.ridden)} of ${duration(x.planned)}, ${x.avg === null ? "– W" : `${Math.round(x.avg)} W (target ${Math.round(x.target)})`}`).join("\n")
+        : "This ride has no interval data") + "\nClick to correct the verdict";
+    b.onclick = () => {
+      const held = !(r.held ?? false);
+      setOverride(r.summary.id, v && v.held === held ? null : held);
+      r.held = held;
+      r.overridden = !(v && v.held === held);
+      this.renderPlan();
+    };
+    return b;
+  }
+
+  /** After a workout ended and its ride is stored: the plan's verdict on the done view. */
+  private async afterEnd(name: string | undefined) {
+    if (!stageOf(name ?? null)) return;
+    await this.refreshPlan();
+    const since = this.startedAt ? this.startedAt - 60_000 : Date.now() - 3 * 3600_000;
+    const r = this.planRides.find((x) => x.summary.workout === name && x.summary.started_at_ms >= since);
+    const line = $("trainer-done-plan");
+    line.hidden = !r;
+    if (!r) return;
+    line.className = `plan-done ${r.held ? "held" : r.held === false ? "missed" : ""}`;
+    line.textContent = `${r.stage.id}: ${verdictText(r)}`;
+  }
+
   /** Watts one + or − changes: 10 on a free target, 5 on a workout's steps. */
   private get step() {
     return this.free ? 10 : 5;
@@ -108,6 +233,8 @@ export class TrainerScreen {
 
   private begin(w: Workout) {
     this.workout = w;
+    this.startedAt = Date.now();
+    $("trainer-done-plan").hidden = true;
     this.barKey = "";
     this.phase = "live";
     this.rampShown = false;
@@ -141,7 +268,13 @@ export class TrainerScreen {
   private finish() {
     if (this.phase !== "live") return;
     this.phase = "done";
-    (this.free ? this.cb.endFree() : this.cb.end()).catch(console.error);
+    const name = this.workout?.name;
+    if (this.free) this.cb.endFree().catch(console.error);
+    else
+      this.cb
+        .end()
+        .then(() => this.afterEnd(name))
+        .catch(console.error);
   }
 
   private bias(delta: number) {
@@ -163,6 +296,7 @@ export class TrainerScreen {
     this.free = false;
     this.show("setup");
     this.renderSetup();
+    this.refreshPlan();
   }
 
   private show(view: "setup" | "live" | "done") {
@@ -191,6 +325,7 @@ export class TrainerScreen {
       c.onclick = () => this.cb.edit(w, index);
       return c;
     };
+    this.renderPlan();
     $("trainer-workouts").replaceChildren(...saved.map((w, i) => card(w, i)), ...PRESETS.map((p) => card(fromPreset(p, this.ftp), -1)));
   }
 
@@ -226,7 +361,10 @@ export class TrainerScreen {
     if (w.done) {
       this.phase = "done";
       this.renderDone(snap);
-      this.cb.end().catch(console.error);
+      this.cb
+        .end()
+        .then(() => this.afterEnd(w.name))
+        .catch(console.error);
       return;
     }
     const s = snap.session;
