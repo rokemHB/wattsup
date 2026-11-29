@@ -28,38 +28,59 @@ struct AppState {
     startup: StartupInfo,
     /// Rides on disk: `<app data dir>/rides`.
     rides: RideStore,
-    /// The ride being filed: its start time (its id) and ride time when last stored. Every
-    /// store of the same ride (each minute, on close, at its end, from either window) replaces
-    /// that one file.
-    current: std::sync::Mutex<Option<(u64, f64)>>,
+    /// The ride being filed: its start time (its id), ride time when last stored, and whether
+    /// the UI stored it as ended. Every store of the same ride (each minute, on close, at its
+    /// end, from either window) replaces that one file; once ended, the minute's autosave and the
+    /// store on close leave it alone (the clock runs on until the next ride resets it, and those
+    /// stores had overwritten the finished ride, after its workout was stopped, without it).
+    current: std::sync::Mutex<Option<(u64, f64, bool)>>,
 }
 
 /// Seconds between stores of the ride in progress, so a crash or a closed window loses
 /// at most this much of it.
 const AUTOSAVE_S: u64 = 60;
 
-/// Stores the ride so far under its own id. `only_real`: not before 500 m and a minute of
-/// moving (the UI's rule for keeping a ride).
-fn store_current(state: &AppState, only_real: bool) -> Result<Option<RideSummary>, String> {
+/// The ride now (`elapsed` s on its clock) is the one last stored at `stored` s: its clock has
+/// not gone back (a reset starts it again from 0).
+fn same_ride(stored: f64, elapsed: f64) -> bool {
+    elapsed + 1.0 >= stored
+}
+
+/// The ride now was stored by the UI as ended (and not reset since).
+fn ended(current: Option<(u64, f64, bool)>, elapsed: f64) -> bool {
+    matches!(current, Some((_, stored, true)) if same_ride(stored, elapsed))
+}
+
+/// Stores the ride so far under its own id. `ending`: the UI stores it because the ride is
+/// over (always stored); otherwise it is the autosave or the store on close: not before 500 m
+/// and a minute of moving (the UI's rule for keeping a ride), and not once the ride was ended.
+fn store_current(state: &AppState, ending: bool) -> Result<Option<RideSummary>, String> {
     let report = state.engine.ride_report();
-    if only_real && (report.stats.distance_m < 500.0 || report.stats.moving_s < 60.0) {
+    if !ending && (report.stats.distance_m < 500.0 || report.stats.moving_s < 60.0) {
         return Ok(None);
     }
+    if !ending && ended(*state.current.lock().unwrap(), report.elapsed_s) {
+        return Ok(None);
+    }
+    let started_at_ms = mark_current(state, report.elapsed_s, ending);
+    state.rides.save(report, started_at_ms).map(Some)
+}
+
+/// Notes the ride (`elapsed` s on its clock) as filed, ended or not, and answers its start
+/// time, which is its id: the same as before while it is the same ride.
+fn mark_current(state: &AppState, elapsed: f64, ended: bool) -> u64 {
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let started_at_ms = {
-        let mut current = state.current.lock().unwrap();
-        let start = match *current {
-            // The same ride as before (its clock has not gone back): the same file.
-            Some((start, elapsed)) if report.elapsed_s + 1.0 >= elapsed => start,
-            _ => now_ms.saturating_sub((report.elapsed_s * 1000.0) as u64),
-        };
-        *current = Some((start, report.elapsed_s));
-        start
+    let mut current = state.current.lock().unwrap();
+    let start = match *current {
+        // The same ride as before (its clock has not gone back): the same file.
+        Some((start, stored, _)) if same_ride(stored, elapsed) => start,
+        _ => now_ms.saturating_sub((elapsed * 1000.0) as u64),
     };
-    state.rides.save(report, started_at_ms).map(Some)
+    *current = Some((start, elapsed, ended));
+    start
 }
 
 /// The trainer's small window on Hyprland, where the app cannot do this itself (see overlay.rs):
@@ -243,7 +264,14 @@ async fn turn_around(state: State<'_, AppState>) -> CmdResult<bool> {
 /// Stores the ride so far (its totals and one-second samples) and answers its summary.
 #[tauri::command]
 fn save_ride(state: State<'_, AppState>) -> CmdResult<RideSummary> {
-    store_current(&state, false).map(|s| s.expect("always stored"))
+    store_current(&state, true).map(|s| s.expect("always stored"))
+}
+
+/// The UI ended a ride too short to keep: the autosave and the store on close leave it alone
+/// too (they had filed it later, with the minutes ridden after its end).
+#[tauri::command]
+fn close_ride(state: State<'_, AppState>) {
+    mark_current(&state, state.engine.ride_report().elapsed_s, true);
 }
 
 #[tauri::command]
@@ -434,7 +462,7 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 loop {
                     tokio::time::sleep(Duration::from_secs(AUTOSAVE_S)).await;
-                    if let Err(e) = store_current(&handle.state::<AppState>(), true) {
+                    if let Err(e) = store_current(&handle.state::<AppState>(), false) {
                         log::warn!("storing the ride in progress: {e}");
                     }
                 }
@@ -446,7 +474,7 @@ fn main() {
             // Closing the window ends the app: keep the ride first.
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 if let Some(state) = window.try_state::<AppState>() {
-                    if let Err(e) = store_current(&state, true) {
+                    if let Err(e) = store_current(&state, false) {
                         log::warn!("storing the ride on close: {e}");
                     }
                 }
@@ -474,6 +502,7 @@ fn main() {
             choose_turn,
             turn_around,
             save_ride,
+            close_ride,
             rides,
             ride,
             delete_ride,
@@ -499,4 +528,21 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running WattsUp");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ended_ride_is_left_alone_until_the_next_one() {
+        assert!(!ended(None, 10.0));
+        // Stored as it went: the autosave goes on storing it.
+        assert!(!ended(Some((1, 600.0, false)), 660.0));
+        // Ended by the UI: the clock running on does not make it a new ride.
+        assert!(ended(Some((1, 600.0, true)), 600.0));
+        assert!(ended(Some((1, 600.0, true)), 3600.0));
+        // Reset for the next ride: its clock starts again.
+        assert!(!ended(Some((1, 600.0, true)), 5.0));
+    }
 }

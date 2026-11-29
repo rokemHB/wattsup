@@ -56,6 +56,8 @@ export const api = {
   turnAround: () => invoke<boolean>("turn_around"),
   /** Stores the ride so far on disk and answers its summary. */
   saveRide: () => invoke<RideSummary>("save_ride"),
+  /** The ride is over but too short to keep: nothing stores it afterwards either. */
+  closeRide: () => invoke<void>("close_ride"),
   rides: () => invoke<RideSummary[]>("rides"),
   ride: (id: string) => invoke<RideRecord>("ride", { id }),
   deleteRide: (id: string) => invoke<void>("delete_ride", { id }),

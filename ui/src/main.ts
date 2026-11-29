@@ -27,7 +27,18 @@ import { wireUpdate } from "./update";
 type Screen = "start" | "menu" | "rider" | "settings" | "workout" | "map" | "rides" | "trainer" | "ride" | "pause" | "finish";
 
 let screen: Screen = "start";
-let cameFrom: Screen = "menu";
+/**
+ * Where each sub-screen was opened from, for its Back (and Esc): one entry per screen. A single
+ * "came from" for all of them trapped the trainer: Devices opened from it set it to "trainer",
+ * Back from Devices returned there, and the trainer's own Back then went to itself.
+ */
+const openedFrom: Partial<Record<Screen, Screen>> = {};
+const SUB_SCREENS = new Set<Screen>(["settings", "rider", "workout", "map", "rides"]);
+
+/** The screen Back leads to from `s`: where it was opened from; the menu for the others (the trainer). */
+function backTarget(s: Screen): Screen {
+  return openedFrom[s] ?? "menu";
+}
 let world: World | null = null;
 let hud: Hud | null = null;
 let minimap: Minimap | null = null;
@@ -112,13 +123,13 @@ async function startTrainerWorkout(w: Workout) {
 // --- screens -----------------------------------------------------------------
 
 function show(next: Screen) {
-  if (next === "settings" || next === "rider" || next === "workout" || next === "map" || next === "rides") cameFrom = screen === "pause" || screen === "trainer" ? screen : "menu";
+  if (SUB_SCREENS.has(next) && next !== screen) openedFrom[next] = screen === "pause" || screen === "trainer" ? screen : "menu";
   if (next === "rider") draft = { ...profile };
   screen = next;
   // Riding gives the desktop no input: keep its screensaver and lock away meanwhile.
   api.keepAwake(next === "ride" || next === "pause" || next === "finish" || next === "trainer").catch(console.error);
   // Settings opened from a paused ride or the trainer stay quiet.
-  music.setPlaying(!compactWindow && MUSIC_SCREENS.has(next) && (next !== "settings" || cameFrom === "menu"));
+  music.setPlaying(!compactWindow && MUSIC_SCREENS.has(next) && (next !== "settings" || backTarget("settings") === "menu"));
   for (const s of ["start", "menu", "rider", "settings", "workout", "map", "rides", "trainer", "pause", "finish"]) $(`screen-${s}`).hidden = s !== next;
   if (next === "map") mapScreen.scheduleDraw();
   if (next === "rides") ridesScreen.open().catch(showError);
@@ -151,7 +162,7 @@ function back() {
     draft = { ...profile };
     applyProfile(profile);
   }
-  show(cameFrom);
+  show(backTarget(screen));
 }
 
 // --- rider profile -------------------------------------------------------------
@@ -314,7 +325,7 @@ function saveWorkout() {
   }
   saveWorkouts(workouts);
   fillWorkoutList();
-  show(cameFrom);
+  show(backTarget("workout"));
 }
 
 async function startWorkout() {
@@ -488,7 +499,10 @@ async function storeRide() {
   if (!rideOpen) return;
   rideOpen = false;
   const s = latest?.session.stats;
-  if (!s || s.distance_m < 500 || s.moving_s < 60) return;
+  if (!s || s.distance_m < 500 || s.moving_s < 60) {
+    await api.closeRide();
+    return;
+  }
   await api.saveRide();
 }
 
@@ -929,7 +943,8 @@ function wire() {
       else if (screen === "map" && mapScreen.escape()) return;
       else if (screen === "ride") show("pause");
       else if (screen === "pause") show("ride");
-      else if (screen === "rider" || screen === "settings") back();
+      // Every panel with a Back button goes back on Esc too (the small window has nowhere to go).
+      else if (!compactWindow && $(`screen-${screen}`).querySelector("[data-back]")) back();
       return;
     }
     if (screen === "start" && e.key === "Enter") {
@@ -1052,7 +1067,9 @@ async function start() {
   selectedRoute = startup.route;
   startupCamera = startup.camera ?? null;
   const lastRoute = remembered(ROUTE_KEY);
-  if (!startup.route_given && lastRoute && lastRoute !== selectedRoute && routes.some((r) => r.id === lastRoute)) {
+  // Not in the small window: it opens during a workout, and setting the route there had moved
+  // the running trainer ride onto the remembered route (a workout stored as "Málaga → Riogordo").
+  if (!compactWindow && !startup.route_given && lastRoute && lastRoute !== selectedRoute && routes.some((r) => r.id === lastRoute)) {
     await api.setRoute(lastRoute);
     selectedRoute = lastRoute;
   }
